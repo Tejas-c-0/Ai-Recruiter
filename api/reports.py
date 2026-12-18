@@ -23,6 +23,8 @@ def export(fmt, rows):
         "test",
         "interview",
         "review",
+        "panel_time",
+        "panel_status",
     ]
     if fmt == "labels":
         rows = (

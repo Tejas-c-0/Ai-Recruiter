@@ -5,12 +5,12 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -172,6 +172,8 @@ def summary(a, d):
         interview=d.get("interview"),
         reason=d.get("reason"),
         review=d.get("review", False),
+        panel_time=d.get("panel", {}).get("when"),
+        panel_status=d.get("panel", {}).get("status"),
     )
 
 
@@ -180,7 +182,8 @@ def view(a, d):
     return dict(
         summary(a, d),
         match=d.get("match"),
-        question=d.get("question"),
+        question=d.get("question") if a.stage == "interview" else None,
+        panel=d.get("panel") if a.stage == "panel" else None,
         exam={k: e[k] for k in ("items", "deadline") if k in e}
         if a.stage == "test"
         else None,
@@ -193,7 +196,17 @@ def status(id: str, x_token: str = Header(), s: Session = Depends(session)):
 
 
 class Action(BaseModel):
-    action: Literal["start", "switch", "submit", "answer", "review", "delete"]
+    slot: str = ""
+    action: Literal[
+        "confirm",
+        "reschedule",
+        "start",
+        "switch",
+        "submit",
+        "answer",
+        "review",
+        "delete",
+    ]
     answers: dict[str, str] = Field(default_factory=dict, max_length=3)
     text: str = Field(default="", max_length=4000)
     question: str = ""
@@ -225,7 +238,21 @@ def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(ses
         remove(s, a)
         s.commit()
         return {"deleted": True}
-    if op == "review":
+    if op in ("confirm", "reschedule"):
+        check(a.stage == "panel")
+        panel = d["panel"]
+        check(
+            body.slot == panel["slot"], "Interview changed. Refresh before responding."
+        )
+        check(panel["status"] in ("invited", "confirmed"))
+        if op == "confirm":
+            check(
+                panel["status"] == "invited" and panel["timestamp"] > time.time(),
+                "This invitation has expired. Request a new time.",
+            )
+        panel["status"] = "confirmed" if op == "confirm" else "reschedule"
+        detail = panel.copy()
+    elif op == "review":
         check(
             a.stage in ("rejected", "needs_input", "declined") and not d.get("review")
         )
@@ -335,6 +362,67 @@ def report(id: str, s: Session = Depends(session)):
             for e in s.scalars(select(Event).filter_by(app=id).order_by(Event.id))
         ],
     )
+
+
+class Invitation(BaseModel):
+    when: AwareDatetime
+    location: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)
+    ]
+    minutes: Literal[15, 30, 45, 60, 90] = 30
+
+
+class Feedback(BaseModel):
+    slot: str
+    rating: int = Field(ge=1, le=5)
+    notes: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
+    ]
+
+
+@app.post("/api/staff/{id}/panel", dependencies=auth)
+def invite(id: str, b: Invitation, s: Session = Depends(session)):
+    """Invite or replace a slot. Candidate actions reference the precise invitation."""
+    a, d = load(s, id)
+    check(a.stage in ("recommended", "panel"))
+    ts = b.when.timestamp()
+    check(time.time() < ts, "Select a future interview time.")
+    check(
+        ts + b.minutes * 60 < a.created + days * 86400,
+        "Interview exceeds application retention.",
+    )
+    panel = dict(
+        slot=secrets.token_hex(12),
+        when=b.when.isoformat(),
+        timestamp=ts,
+        minutes=b.minutes,
+        location=b.location,
+        status="invited",
+    )
+    a.stage = "panel"
+    d.update(panel=panel, reason="The hiring team has invited you to a live interview.")
+    record(s, a, d, "staff scheduled panel", panel)
+    s.commit()
+    return summary(a, d)
+
+
+@app.post("/api/staff/{id}/feedback", dependencies=auth)
+def feedback(id: str, b: Feedback, s: Session = Depends(session)):
+    a, d = load(s, id)
+    check(a.stage == "panel")
+    panel = d["panel"]
+    check(
+        panel["slot"] == b.slot and panel["status"] != "reschedule",
+        "Refresh the invitation first.",
+    )
+    check(time.time() >= panel["timestamp"], "The interview has not started yet.")
+    panel["status"] = "completed"
+    d["panel_feedback"] = b.model_dump()
+    a.stage = "finalist"
+    d["reason"] = "Live interview complete. Awaiting the hiring team's decision."
+    record(s, a, d, "staff completed panel", d["panel_feedback"])
+    s.commit()
+    return summary(a, d)
 
 
 class Decision(BaseModel):

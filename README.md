@@ -1,6 +1,6 @@
 # Relay · AI Recruiter
 
-A hiring pilot for Software Engineering, AI/ML and Data Analysis. Compare a résumé
+A hiring pilot for nine roles spanning software, data and infrastructure. Compare a résumé
 against every role **before applying**, then choose where to send it. Recruiters
 see recommendations first and can inspect, override and record a human decision.
 
@@ -59,6 +59,28 @@ persists in the data volume. Use a fresh database for this initial schema.
    filtered list. Print individual expanded reports from the browser. PDF list
    text is Latin-1 only, so prefer XLSX for multilingual names.
 
+## Roles and live interviews
+
+Reverse matching compares each résumé with Software Engineer, AI / ML Engineer,
+Data Analyst, Frontend Developer, Backend Developer, DevOps Engineer,
+QA Automation Engineer, Data Engineer and Mobile App Developer. Each role has
+a practice bank, a Python exercise for the Docker judge and a model prompt.
+
+The optional fourth round keeps the original recommendation and manual decisions.
+
+1. Open **Recruiter → Recommended**, select an applicant and publish an invitation.
+   Enter a future date and time in India Standard Time, duration and meeting link
+   or location. The meeting must finish before the application expires.
+2. Applicants return with their private access code and refresh to see the invitation.
+   They can confirm, download an ICS calendar event or request another time.
+   Relay does not send email, create video calls or synchronize calendar changes.
+   Replace any previously imported event manually after a time change.
+3. Under **Live interviews**, review responses and publish replacement slots.
+   Each replacement requires a fresh response. After the meeting starts, staff can
+   record a private 1–5 rating and evidence, then move the applicant to **Finalists**.
+   Staff decide whether to hire or decline. Decision reasons are candidate-visible.
+   Feedback remains private and separate from automated scores and calibration labels.
+
 ## Architecture
 
 ```mermaid
@@ -82,9 +104,11 @@ flowchart LR
 | GET /api/config | Roles, thresholds, retention and provider |
 | POST /api/match | Multipart file and consent |
 | POST /api/apply | Multipart files, role, consent. Staff bearer for bulk |
-| GET or POST /api/me/{id} | X-Token header. Status, start, switch, submit, answer, review, delete |
+| GET or POST /api/me/{id} | X-Token header. Status, start, switch, submit, answer, confirm, reschedule, review, delete |
 | GET /api/staff | Bearer STAFF_KEY. role, stage, minimum, offset, format |
 | GET or POST /api/staff/{id} | Report or decision with reason |
+| POST /api/staff/{id}/panel | Publish a time with UTC offset, duration in minutes and location |
+| POST /api/staff/{id}/feedback | Save slot, rating and private notes, then advance to finalist |
 
 ### Scoring and configuration
 
