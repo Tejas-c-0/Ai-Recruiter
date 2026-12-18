@@ -1,0 +1,47 @@
+{
+  "swe": {
+    "title": "Software Engineer",
+    "skills": [
+      "python",
+      "java",
+      "javascript",
+      "sql",
+      "git",
+      "docker",
+      "rest",
+      "algorithms"
+    ],
+    "topics": "DSA, system design and Python",
+    "task": "counts"
+  },
+  "ml": {
+    "title": "AI / ML Engineer",
+    "skills": [
+      "python",
+      "pandas",
+      "numpy",
+      "pytorch",
+      "statistics",
+      "machine learning",
+      "scikit-learn",
+      "sql"
+    ],
+    "topics": "ML fundamentals, statistics, evaluation and Python",
+    "task": "accuracy"
+  },
+  "data": {
+    "title": "Data Analyst",
+    "skills": [
+      "sql",
+      "excel",
+      "power bi",
+      "tableau",
+      "statistics",
+      "python",
+      "pandas",
+      "dashboards"
+    ],
+    "topics": "SQL, statistics and Excel / BI",
+    "task": "mean"
+  }
+}
