@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import ai
+from . import ai, catalog
 from .resume import roles
 
 
@@ -84,6 +84,10 @@ tasks = {
         [([2, None, 5], 3.5), ([], 0), ([-3, 0, 3], 0)],
     ),
 }
+
+
+bank.update(catalog.bank)
+tasks.update(catalog.tasks)
 
 
 def practice_only():

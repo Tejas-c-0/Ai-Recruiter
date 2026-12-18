@@ -1,8 +1,9 @@
 import io
 
+import pytest
 from docx import Document
 
-from api.resume import extract, matches, parse
+from api.resume import extract, matches, parse, roles
 
 
 def resume(name="Example"):
@@ -24,3 +25,13 @@ def test_reverse():
     assert m[0]["role"] == "data" and m[0]["score"] == 100
     assert matches(parse(extract(resume("Java Git")))) == m
     assert p["years"] == 2
+
+
+@pytest.mark.parametrize("key", roles)
+def test_each_specialist_ranks_first(key):
+    evidence = " ".join(roles[key]["skills"])
+    profile = parse(
+        f"Applicant\nBuilt a project using {evidence}\nDeveloper experience in {evidence}\nBTech"
+    )
+    result = matches(profile)[0]
+    assert result["role"] == key and result["score"] == 100

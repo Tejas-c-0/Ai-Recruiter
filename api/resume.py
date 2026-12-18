@@ -59,7 +59,7 @@ def parse(text: str) -> dict:
             r"\b(b\.?tech|m\.?tech|bsc|msc|bca|mca|degree|bachelor|master|phd)\b"
         ),
         projects=select(r"built|developed|implemented|deployed|project\b"),
-        experience=select(r"engineer|analyst|intern|experience|years"),
+        experience=select(r"engineer|analyst|developer|intern|experience|years"),
         years=max(map(int, years), default=0),
         skills=skills(
             re.sub(

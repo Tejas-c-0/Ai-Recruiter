@@ -53,7 +53,10 @@ def step(role, d, answer=None):
         f"Describe a project using {skill}. What did you personally deliver?",
         f"Your technical response included “{ctx['test'][:90]}”. How would you explain your approach to a client?",
         "Describe a disagreement with a teammate and how you resolved it.",
-        "A release fails just before a deadline. How do you respond and communicate risk?",
+        roles[role].get(
+            "scenario",
+            "A release fails just before a deadline. How do you respond and communicate risk?",
+        ),
     ]
     follow = False
     if answer is not None:

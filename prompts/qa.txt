@@ -1,0 +1,1 @@
+Focus on test design, browser automation and defect isolation. Ask for evidence of choices and measurable results.
