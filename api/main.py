@@ -29,6 +29,10 @@ if not staff_key:
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(engine)
+    if local and os.getenv("NO_JUDGE") == "1":
+        from .jobs import maintenance
+
+        maintenance()
     yield
 
 
@@ -93,7 +97,13 @@ def read(file):
 
 @app.get("/api/config")
 def config():
-    return dict(roles=roles, provider=ai.provider, days=days, limits=limits)
+    return dict(
+        roles=roles,
+        provider=ai.provider,
+        days=days,
+        limits=limits,
+        practice_only=exam.practice_only(),
+    )
 
 
 @app.post("/api/match")
@@ -245,7 +255,12 @@ def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(ses
                 "Invalid answer",
             )
             try:
-                passed = judge(e["task"], body.answers.get("code", ""))
+                if e.get("practice_only") or exam.practice_only():
+                    if not e.get("practice_only") or body.answers.get("code"):
+                        raise ValueError("Coding disabled")
+                    passed = 0
+                else:
+                    passed = judge(e["task"], body.answers.get("code", ""))
             except Exception:
                 raise HTTPException(503, "Code runner unavailable. No grade recorded.")
             body.answers["written"] = interview.clean(

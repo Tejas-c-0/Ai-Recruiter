@@ -21,7 +21,7 @@ function App(){
  useEffect(()=>{run(async()=>set(await api('config')))},[])
  const props={cfg,run,staff,headers:staff?{Authorization:'Bearer '+key}:{}}
  return <><header><strong><i>↗</i> Relay</strong><nav>{['Candidate','Recruiter'].map((s,i)=><button key={s} className={staff===!!i?'active':'ghost'} onClick={()=>{mode(!!i);warn('');login('')}}>{s}</button>)}</nav></header>
- <main>{cfg?.provider==='offline'&&<aside>Practice mode · Question bank and simulated written and interview grades. Do not use for hiring.</aside>}
+ <main>{cfg?.provider==='offline'&&<aside>Practice mode · Question bank and simulated written and interview grades. Do not use for hiring. {cfg.practice_only && 'Docker-free mode · No code execution. Multiple choice and written answers are worth 50 points each.'}</aside>}
  {error&&<aside role="alert">{error}</aside>}
  {busy&&<progress/>}
  {cfg&&<fieldset disabled={busy}>{staff?!key?<form className="card" onSubmit={e=>{e.preventDefault();let k=e.target.key.value;run(async()=>{await api('staff',{headers:{Authorization:'Bearer '+k}});login(k)})}}><h2>Hiring team access</h2><input required type="password" name="key" placeholder="Staff key"/> <button>Sign in</button></form>:<Dashboard {...props}/>:<Candidate {...props}/>}</fieldset>}

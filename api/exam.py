@@ -86,6 +86,14 @@ tasks = {
 }
 
 
+def practice_only():
+    return (
+        os.getenv("LOCAL") == "1"
+        and os.getenv("NO_JUDGE") == "1"
+        and ai.provider == "offline"
+    )
+
+
 def generate(role: str, level: Literal["fresher", "mid", "senior"]):
     r = roles[role]
     task = r["task"]
@@ -120,9 +128,12 @@ def generate(role: str, level: Literal["fresher", "mid", "senior"]):
         dict(id="written", text=quiz.written),
         dict(id="code", text="Python 3 · Define solve(x). " + tasks[task][0]),
     ]
+    if practice_only():
+        items = [i for i in items if i["id"] != "code"]
     secrets.SystemRandom().shuffle(items)
     return dict(
         items=items,
+        practice_only=practice_only(),
         key=answer,
         rubric=quiz.rubric,
         task=task,
@@ -150,6 +161,16 @@ def grade(role, exam, answers, passed):
                 rubric=exam["rubric"],
                 answer=written,
             ),
+        )
+    if exam.get("practice_only"):
+        parts = dict(
+            mcq=50 * int(answers.get("mcq") == exam["key"]),
+            written=round(mark.score / 2),
+        )
+        return dict(
+            score=sum(parts.values()),
+            parts=parts,
+            reason=mark.reason + " (coding disabled)",
         )
     parts = dict(
         mcq=30 * int(answers.get("mcq") == exam["key"]),

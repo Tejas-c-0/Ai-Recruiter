@@ -74,3 +74,33 @@ def test_review():
             ).json()["stage"]
             == "test"
         )
+
+
+def test_local_practice(monkeypatch):
+    monkeypatch.setenv("NO_JUDGE", "1")
+
+    def forbidden(*args):
+        raise AssertionError("Practice mode must never call the code runner")
+
+    monkeypatch.setattr(main, "judge", forbidden)
+    with TestClient(main.app) as c:
+        r = c.post(
+            "/api/apply",
+            files={"files": ("demo.docx", resume())},
+            data={"role": "data", "consent": "true"},
+        ).json()[0]
+        path = "/api/me/" + r["id"]
+        h = {"X-Token": r["token"]}
+        exam = c.post(path, headers=h, json={"action": "start"}).json()["exam"]
+        assert {item["id"] for item in exam["items"]} == {"mcq", "written"}
+        e = c.get("/api/staff/" + r["id"], headers=staff).json()["details"]["exam"]
+        result = c.post(
+            path,
+            headers=h,
+            json={
+                "action": "submit",
+                "answers": {"mcq": e["key"], "written": e["rubric"]},
+            },
+        ).json()
+        assert result["test"] == 100 and result["stage"] == "interview"
+        c.post(path, headers=h, json={"action": "delete"})

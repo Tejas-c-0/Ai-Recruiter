@@ -2,6 +2,7 @@
 .env
 work
 *.db
+.local
 web/dist
 web/node_modules
 **/__pycache__

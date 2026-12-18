@@ -9,7 +9,21 @@ questions, keyword counts for written answers and answer length for interview
 rubrics. It cannot evaluate suitability. There is no independently validated
 hiring model in this repository.
 
-## Start
+## Start without Docker
+
+Install Python 3.12 and Node.js LTS with npm. From the checkout run
+`python start.py --local`. The first launch downloads dependencies and builds
+the interface. Open [Relay](http://127.0.0.1:8000). The recruiter password is
+STAFF_KEY in the generated .env. Keep that file private. Ctrl+C stops the server.
+
+Plain `python start.py` automatically selects this mode if the Docker CLI is
+missing. This local demo uses .local/practice.db, synchronous screening, and
+offline questions. It ignores remote model settings. The two-question test
+allocates 50 points each to multiple choice and written answers. Code execution
+is disabled. Expired records are purged at startup. Use only synthetic data.
+Docker and local mode have separate databases.
+
+## Start with Docker
 
 Install Python 3.12 and Docker with Compose v2 on an isolated development host
 using Linux containers. The judge mounts the local Docker socket, which grants
@@ -19,7 +33,7 @@ without sensitive data. Never expose the development stack publicly.
 ```sh
 git clone -b codex/screening https://github.com/Tejas-c-0/Ai-Recruiter.git
 cd Ai-Recruiter
-python start.py
+python start.py --docker
 ```
 
 The launcher generates a private .env once from .env.example and starts Compose.
