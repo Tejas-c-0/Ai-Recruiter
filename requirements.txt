@@ -1,0 +1,15 @@
+fastapi>=0.115,<1
+uvicorn
+sqlalchemy>=2,<3
+psycopg[binary]
+celery[redis]>=5.4,<6
+cryptography
+python-multipart
+pypdf
+python-docx
+httpx
+scikit-learn
+openpyxl
+fpdf2
+pytest
+ruff
