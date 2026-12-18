@@ -46,4 +46,3 @@ services:
     command: ["sh","-c","docker pull python:3.12-alpine && exec celery -A api.worker:worker worker --concurrency=2"]
 volumes:
   data:
-

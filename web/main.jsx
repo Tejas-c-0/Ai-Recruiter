@@ -67,7 +67,7 @@ function Candidate(props){
  const path='me/'+id,headers={'X-Token':token}
  const refresh=()=>props.run(async()=>set(await api(path,{headers})))
  function act(action){props.run(async()=>{
- const res=await api(path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({action,answers,text,question:a.question})})
+ const res=await api(path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({action,answers,text,question:a.question||''})})
  if(res.deleted){connect('');set(null)}else set(res)
  type('');edit({})
  })}
@@ -126,4 +126,3 @@ function Dashboard(props){
  {[-50,50].map(n=><button key={n} disabled={n<0?!filters.offset:list.length<51} onClick={()=>filter({...filters,offset:filters.offset+n})}>{n<0?'Previous':'Next'}</button>)}</>
 }
 createRoot(document.getElementById('root')).render(<App/>)
-
