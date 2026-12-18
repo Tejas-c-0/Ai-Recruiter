@@ -71,7 +71,7 @@ def step(role, d, answer=None):
             ev = ai.ask(
                 Evaluation,
                 role,
-                "Assess each dimension 0-100 against concrete evidence. Explain limitations.",
+                "Score each dimension from 0 to 100. Use 0 for irrelevant responses, 50 for partial evidence, 75 for a concrete example and 90+ for specific tradeoffs and results. Explain limitations.",
                 dict(ctx, question=d["question"], answer=a),
             )
         values = ev.model_dump()
@@ -83,6 +83,7 @@ def step(role, d, answer=None):
                 answer=a,
                 score=score,
                 rubric=values,
+                grader=ai.identity(),
                 follow=d.get("follow", False),
             )
         )
@@ -95,7 +96,13 @@ def step(role, d, answer=None):
                 Question,
                 role,
                 "Summarize job evidence and gaps in two sentences.",
-                dict(ctx, interview=log),
+                dict(
+                    ctx,
+                    interview=[
+                        dict(score=t["score"], evidence=t["rubric"]["reason"][:260])
+                        for t in log
+                    ],
+                ),
             ).text
         else:
             d["summary"] = (
@@ -120,8 +127,14 @@ def step(role, d, answer=None):
         else ai.ask(
             Question,
             role,
-            "Ask one concise interview question on this topic. Use the supplied evidence.",
+            "As interviewer, ask the candidate one question ending in a question mark, under 25 words. Do not answer it. Do not combine topics. Use evidence only when directly relevant.",
             dict(ctx, topic=topic, previous=log[-1:]),
         ).text
     )
+    if ai.provider != "offline" and not d["question"].strip().endswith("?"):
+        d["question"] = (
+            topic
+            if not follow
+            else "What did you personally do in that situation, and how did you measure the result?"
+        )
     return False

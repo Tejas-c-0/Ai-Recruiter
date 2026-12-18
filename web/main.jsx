@@ -1,3 +1,4 @@
+import {Evidence,ServiceCheck} from './evidence.jsx'
 import {Invitation,PanelTools,slotTime} from './panel.jsx'
 import React,{useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -5,7 +6,7 @@ import './main.css'
 
 async function api(path,opts={}){
  const r=await fetch('/api/'+path,opts)
- if(!r.ok)throw Error((await r.json().catch(()=>({}))).detail||'Request failed. Please retry.')
+ if(!r.ok){const detail=(await r.json().catch(()=>({}))).detail;throw Error(Array.isArray(detail)?detail.map(e=>e.msg).join(' · '):detail||'Request failed. Please retry.')}
  return r.json()
 }
 function save(blob,name){
@@ -23,6 +24,7 @@ function App(){
  const props={cfg,run,staff,headers:staff?{Authorization:'Bearer '+key}:{}}
  return <><header><strong><i>↗</i> Relay</strong><nav>{['Candidate','Recruiter'].map((s,i)=><button key={s} className={staff===!!i?'active':'ghost'} onClick={()=>{mode(!!i);warn('');login('')}}>{s}</button>)}</nav></header>
  <main>{cfg?.provider==='offline'&&<aside>Practice mode · Question bank and simulated written and interview grades. Do not use for hiring. {cfg.practice_only && 'Docker-free mode · No code execution. Multiple choice and written answers are worth 50 points each.'}</aside>}
+ {cfg&&cfg.provider!=='offline'&&<div className="live"><b>AI grading · {cfg.model}</b><span>{cfg.provider} · {cfg.practice_only?'Written + multiple choice':'Includes code tests'} · Human decision</span></div>}
  {error&&<aside role="alert">{error}</aside>}
  {busy&&<progress/>}
  {cfg&&<fieldset disabled={busy}>{staff?!key?<form className="card" onSubmit={e=>{e.preventDefault();let k=e.target.key.value;run(async()=>{await api('staff',{headers:{Authorization:'Bearer '+k}});login(k)})}}><h2>Hiring team access</h2><input required type="password" name="key" placeholder="Staff key"/> <button>Sign in</button></form>:<Dashboard {...props}/>:<Candidate {...props}/>}</fieldset>}
@@ -55,7 +57,7 @@ function Intake({cfg,staff,run,headers,onDone}){
  return <div className="card"><h2>{staff?'Bulk intake':'Your résumé'}</h2>
  <label className="upload">Choose {staff?'files':'a file'} · PDF or DOCX up to 5 MB each<input type="file" multiple={staff} accept=".pdf,.docx" onChange={e=>{select(e.target.files);rank([])}}/></label>
  <label>Apply for<select value={role} onChange={e=>set(e.target.value)}><Roles cfg={cfg}/></select></label>
- <label className="consent"><input type="checkbox" checked={consent} onChange={e=>agree(e.target.checked)}/>{staff?'I confirm each applicant consented':'I consent'} to screening for this role, including assessment by {cfg.provider} and retention for {cfg.days} days. Role comparison is temporary. Applicants can delete records or request review.</label>
+ <label className="consent"><input type="checkbox" checked={consent} onChange={e=>agree(e.target.checked)}/>{staff?'I confirm each applicant consented':'I consent'} to screening for this role, including interview invitations by email, assessment by {cfg.provider} and retention for {cfg.days} days. Role comparison is temporary. Applicants can delete records or request review.</label>
  {!staff&&<button className="soft" disabled={!consent||!files.length} onClick={()=>submit(true)}>Compare all roles ↗</button>}
  <button disabled={!consent||!files.length} onClick={()=>submit(false)}>{staff?'Import applications':'Submit application'} →</button>
  {staff&&<p>{count} applications imported. Keep the downloaded invitations private.</p>}
@@ -120,6 +122,7 @@ function Dashboard(props){
  if(reason)run(async()=>{await api('staff/'+item.id,{headers:{...headers,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({decision,reason})});open(null);await reload()})
  }
  return <><h2>Hiring pipeline</h2>
+ <ServiceCheck {...props}/>
  <nav>{[['recommended','Recommended'],['panel','Live interviews'],['finalist','Finalists'],['review','Review requests']].map(([stage,label])=><button key={stage} className={stage===filters.stage?'active':'soft'} onClick={()=>{open(null);filter({...filters,stage,offset:0})}}>{label}</button>)}</nav><details><summary>Import résumés</summary><Intake {...props} onDone={reload}/></details>
  <div className="bar"><select name="role" value={filters.role} onChange={change}><option value="">All roles</option><Roles cfg={cfg}/></select>
  <select name="stage" value={filters.stage} onChange={change}><option value="">All stages</option>{'recommended panel finalist review queued needs_input test interview rejected hired declined'.split(' ').map(s=><option key={s} value={s}>{s==='panel'?'Live interviews':s==='finalist'?'Finalists':s}</option>)}</select>
@@ -128,7 +131,12 @@ function Dashboard(props){
  <p>Labels include completed hiring decisions within your filters. Select all stages to export both outcomes.</p>
  {item&&<div className="card"><button className="soft" onClick={()=>open(null)}>Close ×</button><h2>{item.name} · {item.stage}</h2><p>{item.reason}</p>
  <p>Résumé {item.resume??'–'} / Test {item.test??'–'} / Interview {item.interview??'–'}</p>
- <PanelTools key={item.id+item.details.panel?.slot} item={item} submit={submitPanel}/>
+ <Evidence details={item.details}/>
+ <PanelTools mode={cfg.email_mode} download={()=>run(async()=>{
+ const r=await fetch('/api/staff/'+item.id+'/invitation.eml',{headers})
+ if(!r.ok)throw Error('Refresh this report before downloading.')
+ save(await r.blob(),'interview.eml')
+ })} key={item.id+item.details.panel?.slot} item={item} submit={submitPanel}/>
  <p>{item.details.summary}</p><p>Strengths · {item.details.match?.strengths.join(', ')}<br/>Gaps · {item.details.match?.gaps.join(', ')}</p>
  {item.details.transcript?.map((t,i)=><details key={i}><summary>{t.score} · {t.question}</summary><p>{t.answer}</p><p>{t.rubric.reason}</p></details>)}
  <details><summary>Evidence and history</summary><pre>{JSON.stringify(item,null,2)}</pre></details>

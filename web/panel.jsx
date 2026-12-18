@@ -37,8 +37,11 @@ export function Invitation({panel,act}) {
   </div>
 }
 
-export function PanelTools({item,submit}) {
+export function PanelTools({item,submit,mode,download}) {
   const panel=item.details.panel
+  const mail=item.details.delivery
+  const contacts=[...new Set(item.details.profile?.email||[])]
+  const recipient=mail?.to??(contacts.length===1?contacts[0]:'')
   const feedback=item.details.panel_feedback
   if(feedback) return <div className="meeting">
     <small>LIVE INTERVIEW / STAFF ONLY</small>
@@ -48,7 +51,7 @@ export function PanelTools({item,submit}) {
   function schedule(event){
     event.preventDefault()
     const fields=new FormData(event.currentTarget)
-    submit('panel',{when:fields.get('when')+':00+05:30',minutes:Number(fields.get('minutes')),location:fields.get('location')})
+    submit('panel',{recipient:fields.get('recipient').trim(),when:fields.get('when')+':00+05:30',minutes:Number(fields.get('minutes')),location:fields.get('location')})
   }
   function finish(event){
     event.preventDefault()
@@ -57,6 +60,12 @@ export function PanelTools({item,submit}) {
   }
   return <>
     {panel && <Invitation panel={panel}/>}
+    {mail && <div className="mail">
+      <b>Email · {({accepted:'Accepted by mail server',preview:'Preview only',failed:'Delivery failed',misconfigured:'Check SMTP settings',pending:'Submission pending','no address':'Portal only'})[mail.status]}</b>
+      <p>{mail.to||'No address provided'} {mail.attempts>0&&(' · Attempts '+mail.attempts)}</p>
+      {mail.to&&<button className="soft" onClick={download}>Download email (.eml)</button>}
+      {panel.status==='invited'&&mode==='smtp'&&['preview','failed','misconfigured'].includes(mail.status)&&<button onClick={()=>submit('retry-email',{slot:panel.slot})}>Send again</button>}
+    </div>}
     <details className="meeting" open={!panel||panel.status==='reschedule'}>
       <summary>{panel?'Change interview time':'Schedule live interview'}</summary>
       <form onSubmit={schedule}>
@@ -65,7 +74,8 @@ export function PanelTools({item,submit}) {
           <label>Duration<select name="minutes" defaultValue={panel?.minutes||30}>{[15,30,45,60,90].map(m=><option key={m} value={m}>{m} minutes</option>)}</select></label>
         </div>
         <label>Meeting link or address<input name="location" required minLength={3} maxLength={500} defaultValue={panel?.location||''}/></label>
-        <p>Visible in the applicant portal. No email will be sent.</p>
+        <label>Invitation email<input type="email" name="recipient" maxLength={254} defaultValue={recipient} placeholder="Leave blank for portal only"/></label>
+        <p>{mode==='smtp'?'Verify the address. Publishing sends this invitation and a calendar attachment automatically.':mode==='preview'?'Preview mode. Publishing creates a downloadable email. Configure SMTP to send it.':'Email settings incomplete. Invitations will still appear in the portal.'}</p>
         <button>Publish invitation</button>
       </form>
     </details>

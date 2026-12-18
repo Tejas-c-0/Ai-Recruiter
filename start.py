@@ -81,7 +81,7 @@ def local_start():
         run(npm, "--prefix", "web", "ci")
         marker.write_bytes(lock.read_bytes())
     run(npm, "--prefix", "web", "run", "build")
-    # Only use local credentials. Do not inherit external services or model settings.
+    # Only copy the supported service settings from this checkout.
     values = {}
     for line in Path(".env").read_text(encoding="utf-8-sig").splitlines():
         name, _, value = line.partition("=")
@@ -93,6 +93,18 @@ def local_start():
             "TEST_PASS",
             "INTERVIEW_PASS",
             "MINUTES",
+            "MODEL",
+            "MODEL_URL",
+            "MODEL_KEY",
+            "PROVIDER",
+            "QUESTION_SOURCE",
+            "SMTP_HOST",
+            "SMTP_PORT",
+            "SMTP_FROM",
+            "SMTP_USER",
+            "SMTP_PASSWORD",
+            "SMTP_SECURITY",
+            "PUBLIC_URL",
         ):
             values[name] = value.strip().strip(chr(34) + chr(39))
     if not all(values.get(k) for k in ("DATA_KEY", "STAFF_KEY")):
@@ -103,12 +115,12 @@ def local_start():
     os.environ.update(
         LOCAL="1",
         NO_JUDGE="1",
-        PROVIDER="offline",
+        PROVIDER=values.get("PROVIDER", "offline"),
         EMBED_MODEL="",
         DATABASE_URL="sqlite:///.local/practice.db",
     )
     print(
-        "Practice mode at http://127.0.0.1:8000 (SQLite, no code execution). Ctrl+C stops the server.",
+        f"Relay at http://127.0.0.1:8000 (SQLite, {os.environ['PROVIDER']}, no code execution). Ctrl+C stops the server.",
         flush=True,
     )
     run(py, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "8000")
@@ -118,7 +130,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--local", action="store_true", help="Run offline practice without Docker"
+        "--local",
+        action="store_true",
+        help="Run with SQLite and configured grading without Docker",
     )
     mode.add_argument("--docker", action="store_true", help="Require Docker Compose")
     args = parser.parse_args()

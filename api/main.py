@@ -7,14 +7,23 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import ai, exam, interview
+from . import ai, exam, interview, invitations
 from .db import Application as App
 from .db import Base, Event, Session, cipher, digest, engine, record, remove, unpack
 from .jobs import days, local, screen
@@ -37,6 +46,11 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Relay", lifespan=lifespan)
+
+
+@app.exception_handler(ai.ProviderError)
+async def service_error(request, exc):
+    return JSONResponse({"detail": str(exc) + " Please retry."}, 503)
 
 
 @app.exception_handler(StaleDataError)
@@ -100,6 +114,8 @@ def config():
     return dict(
         roles=roles,
         provider=ai.provider,
+        model=ai.identity()["model"],
+        email_mode=invitations.mode(),
         days=days,
         limits=limits,
         practice_only=exam.practice_only(),
@@ -138,7 +154,7 @@ def apply(
         record(
             s,
             a,
-            {},
+            {"consent_provider": ai.provider},
             "consent",
             dict(
                 source="staff attestation" if authorization else "candidate",
@@ -233,6 +249,16 @@ def judge(task, code):
 def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(session)):
     a, d = load(s, id, x_token)
     op = body.action
+    if op in ("start", "submit", "answer"):
+        check(
+            d.get("consent_provider", "offline") == ai.provider,
+            "Grading provider changed. Please reapply with current consent.",
+        )
+        if op != "start" and d.get("exam", {}).get("grader"):
+            check(
+                d["exam"]["grader"] == ai.identity(),
+                "Grader changed during assessment. Contact the hiring team.",
+            )
     detail = op
     if op == "delete":
         remove(s, a)
@@ -351,6 +377,22 @@ def listing(
     )
 
 
+@app.post("/api/staff/check/grader", dependencies=auth)
+def check_grader():
+    check(ai.provider != "offline", "Choose a live provider in .env first.")
+    start = time.monotonic()
+    ai.ask(
+        ai.Mark,
+        "qa",
+        "Check this synthetic answer. Give a 0-100 score and a brief reason.",
+        {
+            "question": "Why isolate a test?",
+            "answer": "To prevent prior runs from changing the outcome.",
+        },
+    )
+    return dict(**ai.identity(), seconds=round(time.monotonic() - start, 1))
+
+
 @app.get("/api/staff/{id}", dependencies=auth)
 def report(id: str, s: Session = Depends(session)):
     a, d = load(s, id)
@@ -365,6 +407,7 @@ def report(id: str, s: Session = Depends(session)):
 
 
 class Invitation(BaseModel):
+    recipient: str | None = Field(default=None, max_length=254)
     when: AwareDatetime
     location: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)
@@ -391,7 +434,24 @@ def invite(id: str, b: Invitation, s: Session = Depends(session)):
         ts + b.minutes * 60 < a.created + days * 86400,
         "Interview exceeds application retention.",
     )
+    previous = d.get("panel", {})
+    addresses = list(
+        dict.fromkeys(
+            v for v in d.get("profile", {}).get("email", []) if invitations.valid(v)
+        )
+    )
+    recipient = (
+        b.recipient.strip()
+        if b.recipient is not None
+        else (addresses[0] if len(addresses) == 1 else "")
+    )
+    check(
+        not recipient or invitations.valid(recipient),
+        "Enter a single valid email address.",
+    )
     panel = dict(
+        uid=previous.get("uid", secrets.token_hex(16)),
+        sequence=previous.get("sequence", -1) + 1,
         slot=secrets.token_hex(12),
         when=b.when.isoformat(),
         timestamp=ts,
@@ -401,9 +461,52 @@ def invite(id: str, b: Invitation, s: Session = Depends(session)):
     )
     a.stage = "panel"
     d.update(panel=panel, reason="The hiring team has invited you to a live interview.")
+    d["delivery"] = invitations.prepare(recipient, panel)
     record(s, a, d, "staff scheduled panel", panel)
     s.commit()
-    return summary(a, d)
+    return send_invite(s, a, d)
+
+
+def send_invite(s, a, d):
+    """Publish first. A mail failure must not undo an invitation."""
+    mail = d["delivery"]
+    invitations.deliver(a.role, d["panel"], mail)
+    record(s, a, d, "invitation email", mail)
+    s.commit()
+    return dict(summary(a, d), delivery=mail["status"])
+
+
+@app.get("/api/staff/{id}/invitation.eml", dependencies=auth)
+def preview(id: str, s: Session = Depends(session)):
+    a, d = load(s, id)
+    check(a.stage == "panel" and d.get("delivery", {}).get("to"))
+    msg = invitations.message(a.role, d["panel"], d["delivery"])
+    return Response(
+        msg.as_bytes(),
+        media_type="message/rfc822",
+        headers={"Content-Disposition": "attachment; filename=interview.eml"},
+    )
+
+
+class Retry(BaseModel):
+    slot: str
+
+
+@app.post("/api/staff/{id}/retry-email", dependencies=auth)
+def retry_email(id: str, b: Retry, s: Session = Depends(session)):
+    a, d = load(s, id)
+    check(a.stage == "panel" and d["panel"]["slot"] == b.slot)
+    check(d["panel"]["timestamp"] > time.time() and d["panel"]["status"] == "invited")
+    mail = d.get("delivery", {})
+    check(
+        mail.get("status") in ("failed", "preview", "misconfigured")
+        and invitations.mode() == "smtp",
+        "Check email settings or refresh.",
+    )
+    mail["status"] = "pending"
+    record(s, a, d, "retry invitation", b.slot)
+    s.commit()
+    return send_invite(s, a, d)
 
 
 @app.post("/api/staff/{id}/feedback", dependencies=auth)
@@ -440,6 +543,10 @@ def decide(id: str, b: Decision, s: Session = Depends(session)):
         check(a.stage == "rejected")
         a.stage = next_stage[d["round"]]
         if a.stage == "interview":
+            check(
+                d.get("consent_provider", "offline") == ai.provider,
+                "Provider changed since consent.",
+            )
             d.setdefault("answers", {})
             d.setdefault("test", dict(score=0, parts={}))
             interview.step(a.role, d)
