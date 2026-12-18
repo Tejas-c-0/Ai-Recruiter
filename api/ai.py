@@ -42,7 +42,9 @@ def _request(schema, role, instruction, data):
     system = (
         (folder / "v2.txt").read_text()
         + (variant.read_text() if variant.exists() else "")
+        + "\n"
         + instruction
+        + "\n"
         + json.dumps(schema.model_json_schema())
     )
     key = os.getenv("MODEL_KEY", "")

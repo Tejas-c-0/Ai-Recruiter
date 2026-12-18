@@ -29,7 +29,14 @@ export function Evidence({details}){
     {model&&<span> · {model.provider} / {model.model} / {model.prompt}</span>}
     {grade&&<><h3>Technical test · {grade.score}/100</h3>
     <div className="parts">{Object.entries(grade.parts).map(([k,v])=><b key={k}>{k==='mcq'?'Multiple choice':k==='written'?'Written':'Code'} +{v}</b>)}</div>
-    <p>{grade.reason}</p></>}
+    <p>{grade.reason}</p>
+    {details.exam&&<details><summary>Check the grade against the submission</summary>
+      <p><b>Question</b><br/>{details.exam.items.find(i=>i.id==='written')?.text}</p>
+      <p><b>Written answer</b><br/>{details.answers?.written||'No answer submitted'}</p>
+      <p><b>Scoring rubric</b><br/>{details.exam.rubric}</p>
+      <p><b>Multiple choice</b><br/>{details.answers?.mcq||'No selection'} · Answer key: {details.exam.key}</p>
+      <p>Check for omissions or unsupported claims before acting on the grade.</p>
+    </details>}</>}
     {turns.length>0&&<><h3>Interview · {turns.length} answers</h3>
       <div className="dimensions">{Object.entries(dimensions).map(([key,label])=>{
         const value=Math.round(turns.reduce((score,turn)=>score+turn.rubric[key],0)/turns.length)

@@ -470,6 +470,8 @@ def invite(id: str, b: Invitation, s: Session = Depends(session)):
 def send_invite(s, a, d):
     """Publish first. A mail failure must not undo an invitation."""
     mail = d["delivery"]
+    if not mail["to"]:
+        return dict(summary(a, d), delivery=mail["status"])
     invitations.deliver(a.role, d["panel"], mail)
     record(s, a, d, "invitation email", mail)
     s.commit()
