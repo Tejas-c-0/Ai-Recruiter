@@ -44,10 +44,10 @@ def skills(text):
 
 def parse(text: str) -> dict:
     name, _, body = text.partition("\n")
-    lines = [l.strip() for l in body.splitlines() if l.strip()]
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
 
     def select(pattern):
-        return [l for l in lines if re.search(pattern, l, re.I)][:10]
+        return [line for line in lines if re.search(pattern, line, re.I)][:10]
 
     years = re.findall(r"\b(\d{1,2})\+?\s*(?:years?|yrs?)\b(?!\s*old)", body, re.I)
     return dict(

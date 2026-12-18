@@ -248,6 +248,9 @@ def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(ses
                 passed = judge(e["task"], body.answers.get("code", ""))
             except Exception:
                 raise HTTPException(503, "Code runner unavailable. No grade recorded.")
+            body.answers["written"] = interview.clean(
+                body.answers.get("written", ""), d["profile"]
+            )
             d["answers"] = body.answers
             detail = d["test"] = exam.grade(a.role, e, body.answers, passed)
             advance(a, d, "test", detail["score"])

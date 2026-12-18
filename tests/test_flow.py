@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
-from tests.test_resume import resume
 
 from api import main
+from tests.test_resume import resume
 
 staff = {"Authorization": "Bearer test-only"}
 
@@ -74,4 +74,3 @@ def test_review():
             ).json()["stage"]
             == "test"
         )
-
