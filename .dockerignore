@@ -1,0 +1,9 @@
+.git
+.env
+work
+*.db
+web/dist
+web/node_modules
+**/__pycache__
+*.joblib
+*.csv

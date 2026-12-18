@@ -1,0 +1,48 @@
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://relay:${POSTGRES_PASSWORD:?run start.py}@db/relay
+    RUN_BROKER: redis://judge-redis:6379/0
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","relay"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+  judge-redis:
+    image: redis:7-alpine
+    command: ["redis-server","--save","","--appendonly","no"]
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+  screening:
+    <<: *app
+    command: celery -A api.jobs:queue worker --concurrency=3
+  scheduler:
+    <<: *app
+    command: celery -A api.jobs:queue beat -s /tmp/beat
+  judge:
+    build: .
+    user: "0"
+    environment:
+      RUN_BROKER: redis://judge-redis:6379/0
+      RUN_KEY: ${RUN_KEY:?run start.py}
+    depends_on: [judge-redis]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    command: ["sh","-c","docker pull python:3.12-alpine && exec celery -A api.worker:worker worker --concurrency=2"]
+volumes:
+  data:
