@@ -8,3 +8,5 @@ dist/
 *.joblib
 *.csv
 !ml/synthetic.csv
+
+.local/

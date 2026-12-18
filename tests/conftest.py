@@ -10,6 +10,14 @@ os.environ.update(
     STAFF_KEY="test-only",
     LOCAL="1",
     PROVIDER="offline",
+    SMTP_HOST="",
+    SMTP_FROM="",
+    SMTP_USER="",
+    SMTP_PASSWORD="",
+    SMTP_SECURITY="starttls",
+    SMTP_PORT="587",
+    PUBLIC_URL="",
+    NO_JUDGE="0",
 )
 
 

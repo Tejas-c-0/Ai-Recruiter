@@ -48,3 +48,28 @@ def test_retention_and_consent():
         with main.Session(main.engine) as s:
             assert s.get(main.App, r["id"]) is None
     assert safe("=1+1") == "'=1+1"
+
+
+def test_ollama_validation(monkeypatch):
+    import pytest
+
+    from api import exam
+
+    monkeypatch.setenv("MODEL", "example")
+    monkeypatch.setenv("NO_JUDGE", "1")
+    monkeypatch.setattr(ai, "provider", "ollama")
+
+    def fake(url, **kwargs):
+        assert url.endswith("/api/chat")
+        assert "score" in kwargs["json"]["format"]["properties"]
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"message": {"content": '{"score":110,"reason":"Invalid"}'}},
+        )
+
+    monkeypatch.setattr(ai.httpx, "post", fake)
+    e = exam.generate("qa", "mid")
+    assert len(e["items"]) == 2
+    with pytest.raises(ai.ProviderError):
+        exam.grade("qa", e, {"written": "Example"}, 0)

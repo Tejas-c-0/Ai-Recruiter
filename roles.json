@@ -43,5 +43,101 @@
     ],
     "topics": "SQL, statistics and Excel / BI",
     "task": "mean"
+  },
+  "frontend": {
+    "title": "Frontend Developer",
+    "skills": [
+      "html",
+      "css",
+      "javascript",
+      "typescript",
+      "react",
+      "accessibility",
+      "git",
+      "jest"
+    ],
+    "topics": "UI performance, React state and accessibility",
+    "task": "frontend",
+    "scenario": "A new checkout fails for keyboard users. How would you diagnose it and plan a fix?"
+  },
+  "backend": {
+    "title": "Backend Developer",
+    "skills": [
+      "python",
+      "java",
+      "sql",
+      "rest",
+      "postgresql",
+      "redis",
+      "docker",
+      "fastapi"
+    ],
+    "topics": "API design, storage and transactions",
+    "task": "backend",
+    "scenario": "Two retries created duplicate orders. How would you prevent and reconcile duplicates?"
+  },
+  "devops": {
+    "title": "DevOps Engineer",
+    "skills": [
+      "linux",
+      "docker",
+      "kubernetes",
+      "terraform",
+      "aws",
+      "ci/cd",
+      "prometheus",
+      "bash"
+    ],
+    "topics": "deployments, observability and recovery",
+    "task": "devops",
+    "scenario": "A rollout increases error rates in one region. How would you respond?"
+  },
+  "qa": {
+    "title": "QA Automation Engineer",
+    "skills": [
+      "selenium",
+      "playwright",
+      "pytest",
+      "javascript",
+      "python",
+      "postman",
+      "sql",
+      "regression"
+    ],
+    "topics": "test design, browser automation and defect isolation",
+    "task": "qa",
+    "scenario": "An intermittent failure blocks release. How do you investigate and communicate the risk?"
+  },
+  "dataeng": {
+    "title": "Data Engineer",
+    "skills": [
+      "python",
+      "sql",
+      "spark",
+      "airflow",
+      "kafka",
+      "etl",
+      "snowflake",
+      "dbt"
+    ],
+    "topics": "pipeline reliability, streaming and data quality",
+    "task": "dataeng",
+    "scenario": "A delayed batch arrived after reporting closed. How do you correct the dashboard safely?"
+  },
+  "mobile": {
+    "title": "Mobile App Developer",
+    "skills": [
+      "android",
+      "ios",
+      "kotlin",
+      "swift",
+      "flutter",
+      "react native",
+      "firebase",
+      "git"
+    ],
+    "topics": "mobile lifecycle, offline sync and battery usage",
+    "task": "mobile",
+    "scenario": "A user loses edits after switching networks. How do you restore trust and prevent recurrence?"
   }
 }

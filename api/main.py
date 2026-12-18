@@ -5,16 +5,25 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import ai, exam, interview
+from . import ai, exam, interview, invitations
 from .db import Application as App
 from .db import Base, Event, Session, cipher, digest, engine, record, remove, unpack
 from .jobs import days, local, screen
@@ -29,10 +38,19 @@ if not staff_key:
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(engine)
+    if local and os.getenv("NO_JUDGE") == "1":
+        from .jobs import maintenance
+
+        maintenance()
     yield
 
 
 app = FastAPI(title="Relay", lifespan=lifespan)
+
+
+@app.exception_handler(ai.ProviderError)
+async def service_error(request, exc):
+    return JSONResponse({"detail": str(exc) + " Please retry."}, 503)
 
 
 @app.exception_handler(StaleDataError)
@@ -93,7 +111,15 @@ def read(file):
 
 @app.get("/api/config")
 def config():
-    return dict(roles=roles, provider=ai.provider, days=days, limits=limits)
+    return dict(
+        roles=roles,
+        provider=ai.provider,
+        model=ai.identity()["model"],
+        email_mode=invitations.mode(),
+        days=days,
+        limits=limits,
+        practice_only=exam.practice_only(),
+    )
 
 
 @app.post("/api/match")
@@ -128,7 +154,7 @@ def apply(
         record(
             s,
             a,
-            {},
+            {"consent_provider": ai.provider},
             "consent",
             dict(
                 source="staff attestation" if authorization else "candidate",
@@ -162,6 +188,8 @@ def summary(a, d):
         interview=d.get("interview"),
         reason=d.get("reason"),
         review=d.get("review", False),
+        panel_time=d.get("panel", {}).get("when"),
+        panel_status=d.get("panel", {}).get("status"),
     )
 
 
@@ -170,7 +198,8 @@ def view(a, d):
     return dict(
         summary(a, d),
         match=d.get("match"),
-        question=d.get("question"),
+        question=d.get("question") if a.stage == "interview" else None,
+        panel=d.get("panel") if a.stage == "panel" else None,
         exam={k: e[k] for k in ("items", "deadline") if k in e}
         if a.stage == "test"
         else None,
@@ -183,7 +212,17 @@ def status(id: str, x_token: str = Header(), s: Session = Depends(session)):
 
 
 class Action(BaseModel):
-    action: Literal["start", "switch", "submit", "answer", "review", "delete"]
+    slot: str = ""
+    action: Literal[
+        "confirm",
+        "reschedule",
+        "start",
+        "switch",
+        "submit",
+        "answer",
+        "review",
+        "delete",
+    ]
     answers: dict[str, str] = Field(default_factory=dict, max_length=3)
     text: str = Field(default="", max_length=4000)
     question: str = ""
@@ -210,12 +249,36 @@ def judge(task, code):
 def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(session)):
     a, d = load(s, id, x_token)
     op = body.action
+    if op in ("start", "submit", "answer"):
+        check(
+            d.get("consent_provider", "offline") == ai.provider,
+            "Grading provider changed. Please reapply with current consent.",
+        )
+        if op != "start" and d.get("exam", {}).get("grader"):
+            check(
+                d["exam"]["grader"] == ai.identity(),
+                "Grader changed during assessment. Contact the hiring team.",
+            )
     detail = op
     if op == "delete":
         remove(s, a)
         s.commit()
         return {"deleted": True}
-    if op == "review":
+    if op in ("confirm", "reschedule"):
+        check(a.stage == "panel")
+        panel = d["panel"]
+        check(
+            body.slot == panel["slot"], "Interview changed. Refresh before responding."
+        )
+        check(panel["status"] in ("invited", "confirmed"))
+        if op == "confirm":
+            check(
+                panel["status"] == "invited" and panel["timestamp"] > time.time(),
+                "This invitation has expired. Request a new time.",
+            )
+        panel["status"] = "confirmed" if op == "confirm" else "reschedule"
+        detail = panel.copy()
+    elif op == "review":
         check(
             a.stage in ("rejected", "needs_input", "declined") and not d.get("review")
         )
@@ -245,7 +308,12 @@ def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(ses
                 "Invalid answer",
             )
             try:
-                passed = judge(e["task"], body.answers.get("code", ""))
+                if e.get("practice_only") or exam.practice_only():
+                    if not e.get("practice_only") or body.answers.get("code"):
+                        raise ValueError("Coding disabled")
+                    passed = 0
+                else:
+                    passed = judge(e["task"], body.answers.get("code", ""))
             except Exception:
                 raise HTTPException(503, "Code runner unavailable. No grade recorded.")
             body.answers["written"] = interview.clean(
@@ -309,6 +377,22 @@ def listing(
     )
 
 
+@app.post("/api/staff/check/grader", dependencies=auth)
+def check_grader():
+    check(ai.provider != "offline", "Choose a live provider in .env first.")
+    start = time.monotonic()
+    ai.ask(
+        ai.Mark,
+        "qa",
+        "Check this synthetic answer. Give a 0-100 score and a brief reason.",
+        {
+            "question": "Why isolate a test?",
+            "answer": "To prevent prior runs from changing the outcome.",
+        },
+    )
+    return dict(**ai.identity(), seconds=round(time.monotonic() - start, 1))
+
+
 @app.get("/api/staff/{id}", dependencies=auth)
 def report(id: str, s: Session = Depends(session)):
     a, d = load(s, id)
@@ -320,6 +404,130 @@ def report(id: str, s: Session = Depends(session)):
             for e in s.scalars(select(Event).filter_by(app=id).order_by(Event.id))
         ],
     )
+
+
+class Invitation(BaseModel):
+    recipient: str | None = Field(default=None, max_length=254)
+    when: AwareDatetime
+    location: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)
+    ]
+    minutes: Literal[15, 30, 45, 60, 90] = 30
+
+
+class Feedback(BaseModel):
+    slot: str
+    rating: int = Field(ge=1, le=5)
+    notes: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
+    ]
+
+
+@app.post("/api/staff/{id}/panel", dependencies=auth)
+def invite(id: str, b: Invitation, s: Session = Depends(session)):
+    """Invite or replace a slot. Candidate actions reference the precise invitation."""
+    a, d = load(s, id)
+    check(a.stage in ("recommended", "panel"))
+    ts = b.when.timestamp()
+    check(time.time() < ts, "Select a future interview time.")
+    check(
+        ts + b.minutes * 60 < a.created + days * 86400,
+        "Interview exceeds application retention.",
+    )
+    previous = d.get("panel", {})
+    addresses = list(
+        dict.fromkeys(
+            v for v in d.get("profile", {}).get("email", []) if invitations.valid(v)
+        )
+    )
+    recipient = (
+        b.recipient.strip()
+        if b.recipient is not None
+        else (addresses[0] if len(addresses) == 1 else "")
+    )
+    check(
+        not recipient or invitations.valid(recipient),
+        "Enter a single valid email address.",
+    )
+    panel = dict(
+        uid=previous.get("uid", secrets.token_hex(16)),
+        sequence=previous.get("sequence", -1) + 1,
+        slot=secrets.token_hex(12),
+        when=b.when.isoformat(),
+        timestamp=ts,
+        minutes=b.minutes,
+        location=b.location,
+        status="invited",
+    )
+    a.stage = "panel"
+    d.update(panel=panel, reason="The hiring team has invited you to a live interview.")
+    d["delivery"] = invitations.prepare(recipient, panel)
+    record(s, a, d, "staff scheduled panel", panel)
+    s.commit()
+    return send_invite(s, a, d)
+
+
+def send_invite(s, a, d):
+    """Publish first. A mail failure must not undo an invitation."""
+    mail = d["delivery"]
+    if not mail["to"]:
+        return dict(summary(a, d), delivery=mail["status"])
+    invitations.deliver(a.role, d["panel"], mail)
+    record(s, a, d, "invitation email", mail)
+    s.commit()
+    return dict(summary(a, d), delivery=mail["status"])
+
+
+@app.get("/api/staff/{id}/invitation.eml", dependencies=auth)
+def preview(id: str, s: Session = Depends(session)):
+    a, d = load(s, id)
+    check(a.stage == "panel" and d.get("delivery", {}).get("to"))
+    msg = invitations.message(a.role, d["panel"], d["delivery"])
+    return Response(
+        msg.as_bytes(),
+        media_type="message/rfc822",
+        headers={"Content-Disposition": "attachment; filename=interview.eml"},
+    )
+
+
+class Retry(BaseModel):
+    slot: str
+
+
+@app.post("/api/staff/{id}/retry-email", dependencies=auth)
+def retry_email(id: str, b: Retry, s: Session = Depends(session)):
+    a, d = load(s, id)
+    check(a.stage == "panel" and d["panel"]["slot"] == b.slot)
+    check(d["panel"]["timestamp"] > time.time() and d["panel"]["status"] == "invited")
+    mail = d.get("delivery", {})
+    check(
+        mail.get("status") in ("failed", "preview", "misconfigured")
+        and invitations.mode() == "smtp",
+        "Check email settings or refresh.",
+    )
+    mail["status"] = "pending"
+    record(s, a, d, "retry invitation", b.slot)
+    s.commit()
+    return send_invite(s, a, d)
+
+
+@app.post("/api/staff/{id}/feedback", dependencies=auth)
+def feedback(id: str, b: Feedback, s: Session = Depends(session)):
+    a, d = load(s, id)
+    check(a.stage == "panel")
+    panel = d["panel"]
+    check(
+        panel["slot"] == b.slot and panel["status"] != "reschedule",
+        "Refresh the invitation first.",
+    )
+    check(time.time() >= panel["timestamp"], "The interview has not started yet.")
+    panel["status"] = "completed"
+    d["panel_feedback"] = b.model_dump()
+    a.stage = "finalist"
+    d["reason"] = "Live interview complete. Awaiting the hiring team's decision."
+    record(s, a, d, "staff completed panel", d["panel_feedback"])
+    s.commit()
+    return summary(a, d)
 
 
 class Decision(BaseModel):
@@ -337,6 +545,10 @@ def decide(id: str, b: Decision, s: Session = Depends(session)):
         check(a.stage == "rejected")
         a.stage = next_stage[d["round"]]
         if a.stage == "interview":
+            check(
+                d.get("consent_provider", "offline") == ai.provider,
+                "Provider changed since consent.",
+            )
             d.setdefault("answers", {})
             d.setdefault("test", dict(score=0, parts={}))
             interview.step(a.role, d)

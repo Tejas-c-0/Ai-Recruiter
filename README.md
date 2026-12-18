@@ -1,151 +1,127 @@
+<div align="center">
+
 # Relay · AI Recruiter
 
-A hiring pilot for Software Engineering, AI/ML and Data Analysis. Compare a résumé
-against every role **before applying**, then choose where to send it. Recruiters
-see recommendations first and can inspect, override and record a human decision.
+**One résumé, nine roles and a hiring decision made by people.**
 
-**Use synthetic data for evaluation.** The default offline mode uses practice
-questions, keyword counts for written answers and answer length for interview
-rubrics. It cannot evaluate suitability. There is no independently validated
-hiring model in this repository.
+[![Verify](https://github.com/Tejas-c-0/Ai-Recruiter/actions/workflows/check.yml/badge.svg?branch=codex%2Fscreening)](https://github.com/Tejas-c-0/Ai-Recruiter/actions/workflows/check.yml)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-163d38)
+![React](https://img.shields.io/badge/React-19-137064)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-137064)
 
-## Start
+[How it works](#how-it-works) · [Quick start](#quick-start) · [Live grading](#live-grading) · [Email invitations](#email-invitations) · [Engineering guide](docs/engineering.md)
 
-Install Python 3.12 and Docker with Compose v2 on an isolated development host
-using Linux containers. The judge mounts the local Docker socket, which grants
-the judge service control of the Docker host. Use a dedicated disposable machine
-without sensitive data. Never expose the development stack publicly.
+</div>
 
-```sh
-git clone -b codex/screening https://github.com/Tejas-c-0/Ai-Recruiter.git
-cd Ai-Recruiter
-python start.py
-```
+![Relay candidate portal with résumé comparison and private application access](docs/images/portal.png)
 
-The launcher generates a private .env once from .env.example and starts Compose.
-Keep DATA_KEY backed up securely. Losing it makes stored payloads unreadable.
-Open [Relay](http://127.0.0.1:8000) and [API docs](http://127.0.0.1:8000/docs).
-Use STAFF_KEY from .env on the recruiter tab. Stop with Ctrl+C. PostgreSQL data
-persists in the data volume. Use a fresh database for this initial schema.
+Relay lets applicants compare a PDF or DOCX against open roles before choosing where to apply. Recruiters can screen files in batches, inspect the evidence behind a score, handle review requests and invite candidates to a live interview.
 
-1. Upload a text PDF or DOCX, grant consent, then choose **Compare all roles**.
-   The comparison returns scores without creating a record. Select a match
-   and submit. Save the private ID.token to return, request review or erase data.
-2. For a practice run, use a DOCX with a name on line one, followed by
-   “Built SQL dashboards with Excel Power BI Tableau Python pandas statistics”
-   and “BTech SQL analyst experience”. Choose Data Analyst. The timer starts
-   when the candidate selects Start test. Implement solve(x) in Python.
-3. Recruiters can import multiple files after confirming consent. The UI batches
-   25 per request. Secure the downloaded invitation JSON and deliver only each
-   person's own ID.token privately. No email is sent. Check the **review**
-   filter for appeals. Open a row to inspect evidence, interview turns, scores,
-   switch timestamps and history. Staff decisions require a reason.
-4. Use a single stage for meaningful comparisons. The score column ranks by
-   latest completed round, with ID as tie breaker. CSV, XLSX and PDF export the
-   filtered list. Print individual expanded reports from the browser. PDF list
-   text is Latin-1 only, so prefer XLSX for multilingual names.
+> [!IMPORTANT]
+> This is a pilot. Use synthetic applicants while evaluating it. The default offline mode simulates grading. Even a live model can miss evidence or give inconsistent scores. Review the original answers before making decisions.
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-  A[React portals] --> B[FastAPI]
-  B --> C[(PostgreSQL)]
-  B --> D[Redis IDs]
-  D --> E[Celery screening]
-  E --> C
-  F[Celery Beat] --> D
-  B --> G[Structured model adapter]
-  B --> H[Dedicated Redis encrypted code]
-  H --> I[Judge worker]
-  I --> J[Disposable Python containers]
-  C --> K[Staff label export]
-  K --> L[Offline logistic regression]
+    A["Compare 9 roles"] --> B["1 · Résumé"]
+    B -->|65+| C["2 · Technical test"]
+    C -->|70+| D["3 · AI interview"]
+    D -->|75+| E["Recruiter review"]
+    E --> F["4 · Live interview"]
+    F --> G["Human decision"]
+    classDef human fill:#dff3cc,stroke:#487732,color:#173b30
+    class E,F,G human
 ```
 
-| Route | Purpose |
-| --- | --- |
-| GET /api/config | Roles, thresholds, retention and provider |
-| POST /api/match | Multipart file and consent |
-| POST /api/apply | Multipart files, role, consent. Staff bearer for bulk |
-| GET or POST /api/me/{id} | X-Token header. Status, start, switch, submit, answer, review, delete |
-| GET /api/staff | Bearer STAFF_KEY. role, stage, minimum, offset, format |
-| GET or POST /api/staff/{id} | Report or decision with reason |
+Thresholds are configurable. Candidates can request a human review after rejection. Staff can override a result with a recorded reason. Round four is optional.
 
-### Scoring and configuration
+| Stage | What happens | What the hiring team sees |
+| --- | --- | --- |
+| Résumé | Compare skills, experience, projects and education with a role | Matched skills, gaps and point breakdown |
+| Technical test | Answer randomized questions under a deadline. Docker adds Python test cases | Answer key, response, rubric and grade rationale |
+| AI interview | Answer five role-specific topics with follow-ups when evidence is thin | Transcript, six dimension scores and model summary |
+| Live interview | Confirm a time, request a change or save a calendar event | Attendance response, email status and private feedback |
 
-Edit .env then restart. Edit roles.json and rebuild to change roles. Reuse a
-task key or add a question bank entry, coding fixture and prompts file.
-Prompts use prompts/v1.txt plus a role variant. Outputs must pass Pydantic validation.
+### A real walkthrough with a synthetic applicant
 
-* Résumé gate **65**. Default skill coverage accounts for 55 points and keyword
-  overlap uses the same ratio for another 10. Relevant project and experience
-  lines add 15 each, detected degree evidence adds 5. Set EMBED_MODEL to
-  BAAI/bge-small-en-v1.5 to move 15 skill points to FastEmbed similarity between
-  skill evidence and role requirements. Allow model download on first use.
-  Names and photos are excluded by design. The parser assumes a first-line name,
-  relies on English patterns and cannot OCR scans. Validate unusual formats manually.
-* Test gate **70**. One randomized MCQ (30), written response (30) and Python
-  exercise (40). Model questions use reported years for fresher, mid (2+) or
-  senior (5+) difficulty. Coding uses fixed role fixtures. Server checks the
-  deadline at submission. Switch events are advisory. The judge enforces network,
-  filesystem, CPU, memory, PID, output and time limits per case.
-* Interview gate **75**. Average of turn scores across five topics and up to
-  one follow-up per topic. Dimensions cover communication, clarity, depth,
-  consistency with supplied evidence, problem solving and collaboration.
-  Recommendations enter the hiring queue. Only staff can mark hired or declined.
-* Set RESUME_PASS, TEST_PASS, INTERVIEW_PASS and MINUTES to tune gates and duration.
-  Set PROVIDER to openai, anthropic or local with MODEL and MODEL_KEY. For local,
-  set MODEL_URL to a reachable OpenAI-compatible base ending in /v1 that supports
-  JSON mode. No provider credentials are included. Validate model outputs and
-  data handling before use. Regex masking cannot guarantee removal of all
-  identifiers or sensitive details from free text.
+The example below used a local Qwen model for a QA Automation Engineer application. The technical score was **85/100**. The interview averaged **71/100** across six answers. A reviewer overrode the interview cutoff to exercise the scheduling flow.
 
-### Privacy and operations
+![Technical grade, model explanation and interview dimensions for the synthetic QA application](docs/images/report.png)
 
-Application payloads, raw documents and event details use Fernet encryption.
-Random IDs, access token digests, timestamps, roles, current scores, review flags
-and stages are queryable metadata. Restrict access to the database, logs,
-brokers, exports, backups and keys. Every ten minutes Beat schedules cleanup
-after RETENTION_DAYS (default 90) and requeues stalled intake. Deletion removes
-the application and history from the live database. Exports, backups and
-provider copies require separate controls. Review consent wording, retention,
-processor terms and India DPDP obligations with qualified counsel before launch.
+The model said the answer omitted logs, although the applicant had mentioned network logs. Open **Check the grade against the submission** to compare a claim like this with the answer and rubric.
 
-### Tests and training
+![Candidate invitation with date in IST and controls to confirm, request another time or save an event](docs/images/meeting.png)
 
-Use a clean virtual environment from the repository root.
+### Available roles
+
+| Software development | Data and AI | Quality and infrastructure |
+| --- | --- | --- |
+| Software Engineer | Data Analyst | QA Automation Engineer |
+| Frontend Developer | Data Engineer | DevOps Engineer |
+| Backend Developer | AI / ML Engineer | |
+| Mobile App Developer | | |
+
+Each profile in [roles.json](roles.json) connects to assessment questions, a coding exercise and a [role prompt](prompts).
+
+## Quick start
+
+Install Python 3.12 and Node.js LTS with npm. Run these commands from a terminal.
 
 ```sh
-python -m pip install -r requirements.txt
-npm --prefix web ci
-npm --prefix web run build
-ruff check api tests ml start.py
-python -m pytest -q
-python -m tests.load
-python ml/train.py
+git clone --branch codex/screening https://github.com/Tejas-c-0/Ai-Recruiter.git
+cd Ai-Recruiter
+python start.py --local
 ```
 
-The 10k test submits the same synthetic PDF in batches via FastAPI TestClient,
-encrypts each record and checks all 10,000 reached the test stage. A Windows
-run took 117 seconds with synchronous screening and SQLite synchronous writes
-disabled. This is a regression benchmark, not a production capacity estimate.
-CI also runs real Docker cases and a Compose smoke test against a fresh stack.
+Open [the app](http://127.0.0.1:8000) or [interactive API docs](http://127.0.0.1:8000/docs). The launcher creates a private `.env` on first run and keeps local dependencies and SQLite data under `.local/`. Use `STAFF_KEY` from `.env` to open **Recruiter**. Keep both keys and application codes private.
 
-The default training command generates 500 synthetic samples, holds out 25%
-and reports precision, recall, F1 and ROC AUC. To evaluate human labels, choose
-all stages, export Labels, then run `python ml/train.py relay.csv`. Include both
-outcomes and enough independent examples. Models are saved beside inputs and
-never activated automatically. Inspect selection bias and validate across roles
-and time before considering any deployment. Run `python ml/bias.py audit.csv`
-on an independently governed CSV with group and score columns. Groups under 10
-are suppressed. Never infer group membership from résumés.
+1. Create a DOCX with the following synthetic text. Put each line in a separate paragraph.
 
-### Before production
+   ```text
+   Relay Example QA
+   Built regression tests using Selenium Playwright pytest JavaScript Python Postman SQL
+   QA engineer experience with pytest
+   BTech
+   ```
 
-Replace shared credentials with staff SSO, permissions and named audit actors.
-Add TLS, rate and upload limits, malware scanning, migrations, backup erasure,
-monitoring and stronger isolation on a remote judge host. Validate score quality,
-redaction, accessibility, error recovery, question banks and adverse outcomes
-with reviewers. Stress test concurrent realistic files, model requests and
-queue saturation on target hardware. Voice and email are optional future work.
+2. Upload it, grant consent and select **Compare all roles**. Choose QA Automation Engineer and submit.
+3. Save the private access code. It lets you return, request review or delete the application.
+4. In **Recruiter**, select **All stages** to find an application before it is recommended.
+
+| Launch option | Storage | Assessment |
+| --- | --- | --- |
+| `python start.py --local` | SQLite | Multiple choice 50 points, written 50. No code execution |
+| `python start.py --docker` | PostgreSQL, Redis and Celery | Multiple choice 30, written 30, sandboxed Python 40 |
+
+Plain `python start.py` uses Docker when its CLI is available. Read the [Docker isolation notes](docs/engineering.md#docker-and-storage) before running the judge.
+
+## Live grading
+
+Start Ollama and make sure `ollama list` shows your chosen model. If needed, run `ollama pull qwen2.5:3b`. Edit the existing entries in `.env` and restart Relay.
+
+```dotenv
+PROVIDER=ollama
+MODEL=qwen2.5:3b
+QUESTION_SOURCE=bank
+```
+
+**Recruiter → Test AI grader** submits a synthetic answer and checks the returned score and explanation. With this configuration, Relay uses the question bank and sends written answers and interview turns to the local model. Setting `QUESTION_SOURCE=model` enables generated technical prompts. Validate generated questions before use.
+
+The report records the provider, model and prompt version. A failed model call returns an error instead of a simulated score. Other supported providers include OpenAI, Anthropic and OpenAI-compatible endpoints. See [provider settings](docs/engineering.md#providers).
+
+## Email invitations
+
+Open **Recommended**, choose a candidate and select **Schedule live interview**. Enter the time in IST, duration and meeting link or address. Verify the recipient before publishing. A blank recipient keeps the invitation in the portal.
+
+- **Preview** is the default. Download the email and calendar attachment as an `.eml` file. No mail leaves the app.
+- **SMTP** sends the invitation when staff publish or replace a time. The message includes an `.ics` calendar event. Private application codes and assessment results stay out of the email.
+- **Delivery status** distinguishes a preview, a failed attempt and acceptance by the mail server. Acceptance does not guarantee inbox delivery. Review failures before using **Send again**.
+
+Set the [SMTP variables](docs/engineering.md#email-setup) in the private `.env` and restart. The app does not create video calls or synchronize external calendars.
+
+## Engineering
+
+[Architecture and API](docs/engineering.md#architecture) · [Testing and calibration](docs/engineering.md#tests-and-training) · [Privacy and deployment](docs/engineering.md#privacy-and-operations)
+
+The repository includes automated tests, a 10,000-file synthetic intake benchmark, an offline calibration experiment and an independent group-distribution audit. Production deployment still requires identity controls, model validation and representative load testing.
