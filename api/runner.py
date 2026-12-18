@@ -3,7 +3,7 @@
 import json
 import secrets
 import subprocess
-import tempfile
+from threading import Thread
 
 from .exam import tasks
 
@@ -37,28 +37,46 @@ def run_cases(task, source):
             + repr(x)
             + ")))",
         ]
-        with tempfile.TemporaryFile() as out:
+        output = bytearray()
+
+        def capture(stream):
+            # Drain the pipe so noisy submissions cannot grow a file on the host.
+            with stream:
+                while block := stream.read(4096):
+                    output.extend(block[: 4097 - len(output)])
+
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+            reader = Thread(target=capture, args=(proc.stdout,), daemon=True)
+            reader.start()
             try:
-                proc = subprocess.Popen(
-                    cmd, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.DEVNULL
-                )
-                try:
-                    proc.communicate(source.encode(), timeout=6)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-                    continue
-                if proc.returncode in (125, 126, 127):
-                    raise RuntimeError("Runner unavailable")
-                if proc.returncode:
-                    continue
-                out.seek(0)
-                value = json.loads(out.read(4097))
-                passed += int(value == expected and type(value) is not bool)
-            except (ValueError, RecursionError):
-                pass
+                proc.stdin.write(source.encode())
+                proc.stdin.close()
+                proc.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                continue
             finally:
-                subprocess.run(
-                    ["docker", "rm", "-f", name], capture_output=True, timeout=10
-                )
+                reader.join(timeout=1)
+            if proc.returncode in (125, 126, 127):
+                raise RuntimeError("Runner unavailable")
+            if proc.returncode or len(output) > 4096 or reader.is_alive():
+                continue
+            value = json.loads(output)
+            passed += int(value == expected and type(value) is not bool)
+        except (ValueError, RecursionError):
+            pass
+        finally:
+            subprocess.run(
+                ["docker", "rm", "-f", name],
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
     return passed

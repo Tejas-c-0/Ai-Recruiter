@@ -8,7 +8,7 @@ import time
 
 from cryptography.fernet import Fernet
 from sqlalchemy import Float, ForeignKey, Integer, LargeBinary, String, create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, deferred
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, deferred
 from sqlalchemy.orm import mapped_column as col
 
 cipher = Fernet(os.environ["DATA_KEY"].encode())
@@ -39,6 +39,7 @@ class Application(Base):
     token = col(String, unique=True, nullable=False)
     role = col(String, index=True)
     stage = col(String, index=True, default="queued")
+    review: Mapped[bool] = col(default=False, index=True)
     score = col(Integer, index=True, default=0)
     created = col(Float, default=time.time, index=True)
     resume = deferred(col(LargeBinary))

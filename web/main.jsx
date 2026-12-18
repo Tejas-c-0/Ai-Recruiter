@@ -111,7 +111,7 @@ function Dashboard(props){
  }
  return <><h2>Hiring pipeline</h2><details><summary>Import résumés</summary><Intake {...props} onDone={reload}/></details>
  <div className="bar"><select name="role" value={filters.role} onChange={change}><option value="">All roles</option><Roles cfg={cfg}/></select>
- <select name="stage" value={filters.stage} onChange={change}><option value="">All stages</option>{'recommended queued needs_input test interview rejected hired declined'.split(' ').map(s=><option key={s}>{s}</option>)}</select>
+ <select name="stage" value={filters.stage} onChange={change}><option value="">All stages</option>{'recommended review queued needs_input test interview rejected hired declined'.split(' ').map(s=><option key={s}>{s}</option>)}</select>
  Minimum score <input name="minimum" type="number" min="0" max="100" value={filters.minimum} onChange={change}/><button onClick={()=>run(reload)}>Refresh</button></div>
  {['csv','xlsx','pdf','labels'].map(fmt=><button className="soft" key={fmt} onClick={()=>run(async()=>{let r=await fetch('/api/staff?'+query+'&format='+fmt,{headers});if(!r.ok)throw Error('Export failed');save(await r.blob(),'relay.'+(fmt==='labels'?'csv':fmt))})}>{fmt.toUpperCase()} ↓</button>)}
  <p>Labels include completed hiring decisions within your filters. Select all stages to export both outcomes.</p>

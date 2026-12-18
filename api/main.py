@@ -219,7 +219,7 @@ def act(id: str, body: Action, x_token: str = Header(), s: Session = Depends(ses
         check(
             a.stage in ("rejected", "needs_input", "declined") and not d.get("review")
         )
-        d["review"] = True
+        a.review = d["review"] = True
     elif op == "start":
         check(a.stage == "test" and "exam" not in d)
         y = d["profile"]["years"]
@@ -289,7 +289,9 @@ def listing(
     )
     if role:
         stmt = stmt.where(App.role == role)
-    if stage:
+    if stage == "review":
+        stmt = stmt.where(App.review.is_(True))
+    elif stage:
         stmt = stmt.where(App.stage == stage)
     if format == "json":
         return [
@@ -341,6 +343,7 @@ def decide(id: str, b: Decision, s: Session = Depends(session)):
     else:
         check(a.stage != "queued")
         a.stage = "hired" if b.decision == "hire" else "declined"
+    a.review = False
     d.update(review=False, reason=b.reason)
     record(s, a, d, "staff " + b.decision, b.reason)
     s.commit()
