@@ -1,0 +1,49 @@
+"""Private answer keys stay in the encrypted application."""
+import secrets,time,os
+from typing import Literal
+from pydantic import BaseModel,Field
+from . import ai
+from .resume import roles
+
+class Quiz(BaseModel):
+ question:str=Field(min_length=8,max_length=600)
+ choices:list[str]=Field(min_length=4,max_length=4)
+ correct:int=Field(ge=0,le=3)
+ written:str
+ rubric:str
+
+bank={
+'counts':([('Which structure supports FIFO?','Queue','Stack','Heap','Set'),('Which Python type maps keys to values?','dict','tuple','list','str')],'Design a request limiter','cache limit window rate concurrency'),
+'accuracy':([('Which metric measures TP / (TP + FN)?','Recall','Precision','Accuracy','Specificity'),('Which subset should only be used for final evaluation?','Test','Train','Validation','Bootstrap training')],'Diagnose high training and low validation accuracy','overfit validation regularization leakage split'),
+'mean':([('Which SQL clause filters aggregate groups?','HAVING','WHERE','ORDER BY','LIMIT'),('Which Excel feature summarizes by category?','PivotTable','Freeze panes','Find','Wrap text')],'Validate a sales dashboard after a join','sql count duplicate null total')}
+
+tasks={
+'counts':('Return a dictionary of frequencies for the list of strings x.',[(['a','a','b'],{'a':2,'b':1}),([],{}),(['x'],{'x':1})]),
+'accuracy':('For a list x of [actual,predicted] integer pairs return accuracy as a fraction, or 0 if empty.',[([[1,1],[0,1]],0.5),([],0),([[0,0]],1)]),
+'mean':('Return the mean of numbers in x ignoring None, or 0 if none remain.',[([2,None,5],3.5),([],0),([-3,0,3],0)])}
+
+def generate(role:str,level:Literal['fresher','mid','senior']):
+ r=roles[role]
+ task=r['task']
+ if ai.provider=='offline':
+  pool,w,keys=bank[task]
+  q,*choices=secrets.choice(pool)
+  quiz=Quiz(question=q,choices=choices,correct=0,written=w+{'fresher':'. Explain the basic steps.','mid':'. Include edge cases and testing.','senior':'. Defend tradeoffs at scale and a rollback strategy.'}[level],rubric=keys)
+ else: quiz=ai.ask(Quiz,role,'Generate one MCQ and one short answer with grading rubric. Index from zero.',dict(role=r,level=level,seed=secrets.token_hex(4)))
+ answer=quiz.choices[quiz.correct]
+ if len(set(quiz.choices))!=4: raise ValueError('Duplicate choices')
+ secrets.SystemRandom().shuffle(quiz.choices)
+ items=[dict(id='mcq',text=quiz.question,options=quiz.choices),dict(id='written',text=quiz.written),dict(id='code',text='Python 3 · Define solve(x). '+tasks[task][0])]
+ secrets.SystemRandom().shuffle(items)
+ return dict(items=items,key=answer,rubric=quiz.rubric,task=task,deadline=int(time.time())+60*int(os.getenv('MINUTES','30')),switches=[])
+
+def grade(role,exam,answers,passed):
+ written=answers.get('written','')
+ if ai.provider=='offline':
+  words=exam['rubric'].split()
+  hit=[k for k in words if k in written.lower()]
+  mark=ai.Mark(score=round(100*len(hit)/len(words)),reason='Practice keyword matches '+str(hit))
+ else: mark=ai.ask(ai.Mark,role,'Grade written answer out of 100 using rubric.',dict(question=next(i['text'] for i in exam['items'] if i['id']=='written'),rubric=exam['rubric'],answer=written))
+ parts=dict(mcq=30*int(answers.get('mcq')==exam['key']),written=round(.3*mark.score),code=round(40*passed/len(tasks[exam['task']][1])))
+ return dict(score=sum(parts.values()),parts=parts,reason=mark.reason)
+
