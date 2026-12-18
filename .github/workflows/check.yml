@@ -20,3 +20,9 @@ jobs:
       - run: python -c 'import start; start.init()' && docker compose config --quiet
       - run: docker pull python:3.12-alpine && RUN_DOCKER=1 python -m pytest tests/test_runner.py -q
 
+      - run: docker compose build api && docker compose up -d --build
+      - run: python -m tests.smoke
+      - if: failure()
+        run: docker compose logs --tail 40
+      - if: always()
+        run: docker compose down
